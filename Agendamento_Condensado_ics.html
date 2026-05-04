@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="Rafael Leite" content="https://www.linkedin.com/in/rafael-leite-8405ab174/">
+    <title>Gerador de Agendamento com Convidados</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #eceff1; padding: 20px; color: #37474f; }
+        .container { max-width: 650px; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); margin: auto; }
+        h2 { color: #1565c0; border-bottom: 2px solid #e3f2fd; padding-bottom: 10px; }
+        .field { margin-bottom: 15px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9em; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1px solid #cfd8dc; border-radius: 5px; box-sizing: border-box; font-size: 14px; }
+        
+        /* Garante que o placeholder fique invisível ao focar no campo */
+        input:focus::placeholder, textarea:focus::placeholder { color: transparent; }
+        
+        .hint { font-size: 0.8em; color: #78909c; margin-top: 4px; }
+        .btn-group { display: flex; gap: 10px; margin-top: 10px; }
+        button { flex: 1; color: white; border: none; padding: 15px; font-size: 16px; font-weight: bold; cursor: pointer; border-radius: 5px; }
+        .btn-download { background: #1e88e5; }
+        .btn-download:hover { background: #1565c0; }
+        .btn-email { background: #2e7d32; }
+        .btn-email:hover { background: #1b5e20; }
+        .checkbox-group { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+        .checkbox-group input { width: auto; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Agendamento com Convidados</h2>
+    
+    <form id="icsForm">
+        <div class="field">
+            <label>Título:</label>
+            <input type="text" id="summary" placeholder="Digite" required>
+        </div>
+
+        <div class="field">
+            <label>Localização:</label>
+            <input type="text" id="location" placeholder="Digite">
+        </div>
+
+        <div class="field">
+            <label>E-mail dos Convidados:</label>
+            <input type="text" id="attendees" placeholder="Digite os e-mails separados por vírgula">
+            <div class="hint">Ex: exemplo1@email.com, exemplo2@email.com</div>
+        </div>
+
+        <div class="field">
+            <label>Descrição:</label>
+            <textarea id="description" placeholder="Digite informações adicionais..."></textarea>
+        </div>
+
+        <div style="display: flex; gap: 10px;">
+            <div class="field" style="flex: 2;">
+                <label>Data e Hora:</label>
+                <input type="datetime-local" id="datetime" required>
+            </div>
+            <div class="field" style="flex: 1;">
+                <label>Duração:</label>
+                <select id="duration">
+                    <option value="30">30 min</option>
+                    <option value="60" selected>1 hora</option>
+                    <option value="120">2 horas</option>
+                    <option value="ALLDAY">O DIA TODO</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="field">
+            <label>Lembrete:</label>
+            <select id="alarm">
+                <option value="PT15M">15 minutos antes</option>
+                <option value="PT1H">1 hora antes</option>
+                <option value="PT2H" selected>2 horas antes</option>
+                <option value="P2D">2 dias antes</option>
+                <option value="P1W">1 semana antes</option>
+            </select>
+            <div class="checkbox-group">
+                <input type="checkbox" id="emailAlarm">
+                <label for="emailAlarm" style="font-weight: normal; margin-bottom: 0;">Notificar por e-mail no arquivo</label>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button type="submit" class="btn-download">Gerar Arquivo .ics</button>
+            <button type="button" class="btn-email" onclick="enviarPorEmail()">Enviar por E-mail</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    // Comportamento global para limpar placeholder ao clicar
+    const elementosInput = document.querySelectorAll('input[placeholder], textarea[placeholder]');
+    elementosInput.forEach(el => {
+        const pTexto = el.placeholder;
+        el.addEventListener('focus', () => el.placeholder = '');
+        el.addEventListener('blur', () => { if(el.value === '') el.placeholder = pTexto; });
+    });
+
+    function gerarConteudoICS() {
+        const summary = document.getElementById('summary').value || "Agendamento";
+        const location = document.getElementById('location').value.toUpperCase();
+        const description = document.getElementById('description').value;
+        const attendeesRaw = document.getElementById('attendees').value;
+        const dtInput = document.getElementById('datetime').value;
+        const durationValue = document.getElementById('duration').value;
+        const alarmVal = document.getElementById('alarm').value;
+        const isEmailAlarm = document.getElementById('emailAlarm').checked;
+
+        if (!dtInput) { alert("Selecione data e hora."); return null; }
+
+        const startDate = new Date(dtInput);
+        const formatICal = (date) => date.toISOString().replace(/[-:]/g, '').split('.')[0];
+        const dtStamp = formatICal(new Date()) + "Z";
+
+        let dtStartLine, dtEndLine;
+
+        if (durationValue === "ALLDAY") {
+            const dateOnly = dtInput.split('T')[0].replace(/-/g, '');
+            const nextDay = new Date(startDate);
+            nextDay.setDate(nextDay.getDate() + 1);
+            const dateEndOnly = nextDay.toISOString().split('T')[0].replace(/-/g, '');
+            dtStartLine = `DTSTART;VALUE=DATE:${dateOnly}`;
+            dtEndLine = `DTEND;VALUE=DATE:${dateEndOnly}`;
+        } else {
+            const durationMin = parseInt(durationValue);
+            const endDate = new Date(startDate.getTime() + durationMin * 60000);
+            dtStartLine = `DTSTART;TZID=America/Sao_Paulo:${formatICal(startDate)}`;
+            dtEndLine = `DTEND;TZID=America/Sao_Paulo:${formatICal(endDate)}`;
+        }
+
+        let icsRows = [
+            "BEGIN:VCALENDAR",
+            "PRODID:-//Gerador Rafael//EN",
+            "VERSION:2.0",
+            "METHOD:PUBLISH",
+            "BEGIN:VEVENT",
+            `LOCATION:${location}`,
+            `SUMMARY:${summary}`,
+            `DESCRIPTION:${description.replace(/\n/g, '\\n')}`,
+            `DTSTAMP:${dtStamp}`,
+            dtStartLine,
+            dtEndLine
+        ];
+
+        const emailList = attendeesRaw.split(',').map(e => e.trim()).filter(e => e !== "");
+        emailList.forEach(email => {
+            icsRows.push(`ATTENDEE;RSVP=TRUE;CN=${email}:mailto:${email}`);
+        });
+
+        icsRows.push("BEGIN:VALARM", `TRIGGER:-${alarmVal}`, "ACTION:DISPLAY", `DESCRIPTION:Lembrete: ${summary}`, "END:VALARM");
+
+        if (isEmailAlarm && emailList.length > 0) {
+            icsRows.push("BEGIN:VALARM", `TRIGGER:-${alarmVal}`, "ACTION:EMAIL", `DESCRIPTION:${description.replace(/\n/g, '\\n')}`, `SUMMARY:Lembrete: ${summary}`, `ATTENDEE:mailto:${emailList[0]}`, "END:VALARM");
+        }
+
+        icsRows.push("END:VEVENT", "END:VCALENDAR");
+        return icsRows.join("\r\n");
+    }
+
+    document.getElementById('icsForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const icsContent = gerarConteudoICS();
+        if (!icsContent) return;
+        const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+        const link = document.createElement('a');
+        link.href = window.URL.createObjectURL(blob);
+        link.download = "agendamento.ics";
+        link.click();
+    });
+
+    function enviarPorEmail() {
+        const icsContent = gerarConteudoICS();
+        if (!icsContent) return;
+
+        const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+        const link = document.createElement('a');
+        link.href = window.URL.createObjectURL(blob);
+        link.download = "agendamento.ics";
+        link.click();
+
+        const destinatarios = document.getElementById('attendees').value;
+        const assunto = encodeURIComponent("Agendamento: " + document.getElementById('summary').value);
+        const corpo = encodeURIComponent("Olá,\n\nSegue o convite em anexo.\n\nAtenciosamente.");
+        
+        window.location.href = `mailto:${destinatarios}?subject=${assunto}&body=${corpo}`;
+    }
+</script>
+</body>
+</html>
